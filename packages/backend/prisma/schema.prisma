@@ -1,0 +1,293 @@
+// Atlas of Humanity Database Schema
+// PostgreSQL database (PostGIS optional - using lat/lng for now)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// USER & AUTHENTICATION
+// ============================================
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  username  String   @unique
+  password  String // bcrypt hashed
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Profile information
+  profile Profile?
+
+  // User content
+  stories      Story[]
+  comments     Comment[]
+  reactions    Reaction[]
+  collections  Collection[]
+  reports      Report[]
+
+  // Session management
+  sessions Session[]
+
+  @@index([email])
+  @@index([username])
+  @@map("users")
+}
+
+model Profile {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Identity settings
+  displayName    String?
+  realName       String?
+  avatar         String? // URL to S3
+  bio            String? // Max 300 chars
+  languagesSpoken String[] // Array of language codes
+
+  // Privacy settings
+  identityMode String @default("pseudonymous") // anonymous, pseudonymous, named
+  profileVisibility String @default("public") // public, followers, private
+  showStoriesMap Boolean @default(true)
+
+  // Location (optional, can be regional)
+  location String?
+  locationPrecision String @default("regional") // exact, city, regional
+
+  // Reputation (internal, not public)
+  karmaScore Int @default(0)
+  storytellerLevel String @default("new_voice") // new_voice, regular_voice, trusted_voice, elder_voice
+
+  // Preferences
+  reasonForJoining String[] // understand_cultures, share_stories, etc.
+  interestedRegions String[] // Array of continent codes
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("profiles")
+}
+
+model Session {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshToken String   @unique
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([userId])
+  @@index([refreshToken])
+  @@map("sessions")
+}
+
+// ============================================
+// STORIES
+// ============================================
+
+model Story {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Author
+  authorId String
+  author   User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  // Content
+  title       String // 5-100 characters
+  body        String // 50-2000 characters (rich text)
+  language    String // ISO language code
+
+  // Location (PostGIS geography point)
+  // Note: In actual implementation, use Unsupported type for geography
+  latitude  Float
+  longitude Float
+  locationName String // Human-readable location
+  locationPrecision String @default("city") // exact, neighborhood, city, region
+
+  // Temporal context
+  storyDate DateTime @default(now()) // When the story happened
+  isMemory  Boolean  @default(false) // "This is a memory from..."
+
+  // Media
+  primaryMedia String? // URL to primary image/video/audio
+  mediaFiles   MediaFile[]
+
+  // Tags
+  emotionTags    String[] // joy, sadness, hope, fear, etc.
+  experienceTags String[] // daily_life, celebration, struggle, etc.
+  culturalTags   String[] // food, music, language, etc.
+
+  // Visibility
+  visibility String @default("public") // public, local_community, story_chain, unlisted
+
+  // Engagement
+  reactions Reaction[]
+  comments  Comment[]
+  viewCount Int        @default(0)
+
+  // Story chains (replies)
+  parentStoryId String?
+  parentStory   Story?  @relation("StoryChain", fields: [parentStoryId], references: [id])
+  replies       Story[] @relation("StoryChain")
+
+  // Collections
+  collectionStories CollectionStory[]
+
+  // Moderation
+  moderationStatus String   @default("pending") // pending, approved, flagged, removed
+  moderationScore  Float?
+  contentWarning   Boolean  @default(false)
+  reports          Report[]
+
+  @@index([authorId])
+  @@index([latitude, longitude])
+  @@index([createdAt])
+  @@index([moderationStatus])
+  @@index([parentStoryId])
+  @@map("stories")
+}
+
+model MediaFile {
+  id        String   @id @default(uuid())
+  storyId   String
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  url       String // S3 URL
+  type      String // image, video, audio
+  filename  String
+  fileSize  Int
+  altText   String? // For accessibility
+
+  createdAt DateTime @default(now())
+
+  @@index([storyId])
+  @@map("media_files")
+}
+
+// ============================================
+// ENGAGEMENT
+// ============================================
+
+model Reaction {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  storyId String
+  story   Story  @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  type String // heart, globe, dove, thinking_face, eye
+
+  @@unique([userId, storyId]) // One reaction per user per story
+  @@index([storyId])
+  @@index([userId])
+  @@map("reactions")
+}
+
+model Comment {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  storyId String
+  story   Story  @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  content  String // 50-500 characters
+  language String // ISO language code
+
+  // Nested replies (1 level only)
+  parentCommentId String?
+  parentComment   Comment?  @relation("CommentReplies", fields: [parentCommentId], references: [id])
+  replies         Comment[] @relation("CommentReplies")
+
+  // Moderation
+  moderationStatus String @default("approved") // approved, flagged, hidden
+  isEdited         Boolean @default(false)
+
+  @@index([storyId])
+  @@index([userId])
+  @@index([parentCommentId])
+  @@map("comments")
+}
+
+// ============================================
+// COLLECTIONS & CURATION
+// ============================================
+
+model Collection {
+  id          String   @id @default(uuid())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  creatorId String
+  creator   User   @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+
+  title       String
+  description String
+  coverImage  String? // URL to S3
+
+  type       String @default("personal") // editorial, community, personal
+  visibility String @default("private") // public, private
+
+  stories CollectionStory[]
+
+  @@index([creatorId])
+  @@index([type])
+  @@map("collections")
+}
+
+model CollectionStory {
+  id           String @id @default(uuid())
+  collectionId String
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  storyId      String
+  story        Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  position     Int // Order in collection
+  curatorNote  String? // Optional annotation
+
+  addedAt      DateTime @default(now())
+
+  @@unique([collectionId, storyId])
+  @@index([collectionId])
+  @@index([storyId])
+  @@map("collection_stories")
+}
+
+// ============================================
+// MODERATION
+// ============================================
+
+model Report {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now())
+
+  reporterId String
+  reporter   User   @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  storyId    String
+  story      Story  @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  category String // harassment, violence, misinformation, spam, etc.
+  details  String?
+
+  status     String @default("pending") // pending, reviewed, resolved, dismissed
+  reviewedAt DateTime?
+  reviewedBy String? // Moderator ID
+
+  @@index([storyId])
+  @@index([reporterId])
+  @@index([status])
+  @@map("reports")
+}

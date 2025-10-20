@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(tree /F /A)",
+      "Bash(dir /S /B)",
+      "Bash(npm run build)",
+      "Bash(npx prisma migrate dev --name init)",
+      "Bash(npx prisma migrate reset --force)",
+      "Bash(psql -U postgres -c \"DROP DATABASE IF EXISTS atlas_dev;\")",
+      "Bash(psql -U postgres -c \"CREATE DATABASE atlas_dev;\")",
+      "Bash(npx tsc --noEmit)",
+      "Bash(npm run dev)",
+      "Bash(netstat -ano)",
+      "Bash(findstr :5000)",
+      "Bash(taskkill /F /PID 23884)",
+      "Bash(taskkill //F //PID 23884)",
+      "Bash(taskkill:*)",
+      "Bash(npx tsc:*)",
+      "Bash(git init:*)",
+      "Bash(git remote add:*)",
+      "Bash(git add:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
