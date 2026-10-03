@@ -53,3 +53,6 @@ logs
 # Temporary files
 tmp/
 temp/
+
+# Local-only and generated files
+.claude/settings.local.json
