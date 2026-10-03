@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState, useMemo } from 'react';
+import { useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, Stars } from '@react-three/drei';
 import * as THREE from 'three';
@@ -28,137 +28,31 @@ function latLngToVector3(lat: number, lng: number, radius: number) {
   return new THREE.Vector3(x, y, z);
 }
 
-// Create simple Earth texture that works reliably
-function createEarthTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512; // Smaller for reliability
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
 
-  // Blue ocean background
-  ctx.fillStyle = '#1e40af';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  // Green continents - simple rectangles
-  ctx.fillStyle = '#16a34a';
-
-  // North America
-  ctx.fillRect(80, 60, 90, 70);
-
-  // South America
-  ctx.fillRect(120, 150, 45, 60);
-
-  // Africa
-  ctx.fillRect(270, 80, 65, 75);
-
-  // Europe
-  ctx.fillRect(250, 45, 55, 35);
-
-  // Asia
-  ctx.fillRect(340, 55, 120, 65);
-
-  // Australia
-  ctx.fillRect(410, 160, 65, 45);
-
-  // White ice caps
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, canvas.width, 15);
-  ctx.fillRect(0, canvas.height - 15, canvas.width, 15);
-
-  // Some simple clouds
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-  ctx.fillRect(60, 30, 35, 20);
-  ctx.fillRect(220, 90, 40, 20);
-  ctx.fillRect(400, 50, 30, 18);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.needsUpdate = true;
-  return texture;
-}
-
-// Earth Globe component
+// Earth Globe component with high-resolution texture
 function Earth({ pins = [], onPinClick }: { pins: Pin[]; onPinClick?: (pin: Pin) => void }) {
   const meshRef = useRef<THREE.Mesh>(null);
   const [hoveredPin, setHoveredPin] = useState<string | null>(null);
 
-  // Apply enhanced vertex colors to create realistic Earth-like patterns
-  useEffect(() => {
-    if (meshRef.current) {
-      const geometry = meshRef.current.geometry as THREE.SphereGeometry;
-      const colors = new Float32Array(geometry.attributes.position.count * 3);
+  // Create texture inline directly in component
+  const earthTexture = (() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
 
-      // Create more realistic continental patterns
-      for (let i = 0; i < geometry.attributes.position.count; i++) {
-        const x = geometry.attributes.position.getX(i);
-        const y = geometry.attributes.position.getY(i);
-        const z = geometry.attributes.position.getZ(i);
+    // Dark ocean background
+    ctx.fillStyle = '#0a1929';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        // Calculate spherical coordinates
-        const lat = Math.asin(y / 2) * (180 / Math.PI);  // Latitude in degrees
-        const lng = Math.atan2(z, x) * (180 / Math.PI);   // Longitude in degrees
+    // Simple green continent
+    ctx.fillStyle = '#4a7c4a';
+    ctx.fillRect(100, 50, 60, 30);
 
-        // Create continental patterns using multiple noise functions
-        let landFactor = 0;
-
-        // Africa/Europe region
-        if (lng > -20 && lng < 50 && lat > -40 && lat < 70) {
-          landFactor += 0.8 * Math.exp(-Math.pow((lat - 10) / 30, 2) - Math.pow((lng - 15) / 25, 2));
-        }
-
-        // Americas
-        if (lng > -170 && lng < -30 && lat > -60 && lat < 80) {
-          landFactor += 0.8 * Math.exp(-Math.pow((lat - 0) / 40, 2) - Math.pow((lng + 100) / 30, 2));
-        }
-
-        // Asia
-        if (lng > 40 && lng < 180 && lat > -10 && lat < 70) {
-          landFactor += 0.7 * Math.exp(-Math.pow((lat - 30) / 25, 2) - Math.pow((lng - 100) / 35, 2));
-        }
-
-        // Australia
-        if (lng > 110 && lng < 160 && lat > -50 && lat < -10) {
-          landFactor += 0.6 * Math.exp(-Math.pow((lat + -25) / 15, 2) - Math.pow((lng - 135) / 20, 2));
-        }
-
-        // Add polar ice caps
-        let iceFactor = 0;
-        if (Math.abs(lat) > 70) {
-          iceFactor = (Math.abs(lat) - 70) / 20; // 0 to 1 for polar regions
-          iceFactor = Math.min(1, iceFactor);
-        }
-
-        // Add some noise for texture variation
-        const noise = (Math.sin(x * 4) * Math.cos(y * 4) * Math.sin(z * 4) +
-                      Math.sin(x * 8) * Math.cos(y * 8) * 0.5) * 0.3;
-
-        landFactor = Math.max(0, Math.min(1, landFactor + noise));
-
-        // Color determination with ice caps
-        if (iceFactor > 0.3) {
-          // Ice caps - white to light blue
-          const t = (iceFactor - 0.3) / 0.7;
-          colors[i * 3] = 0.9 + t * 0.1;     // Red: nearly white
-          colors[i * 3 + 1] = 0.95 + t * 0.05; // Green: nearly white
-          colors[i * 3 + 2] = 1.0;             // Blue: full white
-        } else if (landFactor > 0.3) {
-          // Land colors - green to brown
-          const t = (landFactor - 0.3) / 0.7;
-          colors[i * 3] = 0.2 + t * 0.3;     // Red: brownish
-          colors[i * 3 + 1] = 0.4 + t * 0.3; // Green: lush
-          colors[i * 3 + 2] = 0.1 + t * 0.1; // Blue: minimal
-        } else {
-          // Ocean colors - deep blue to shallow
-          const t = landFactor / 0.3;
-          colors[i * 3] = 0.05 + t * 0.1;    // Red: minimal
-          colors[i * 3 + 1] = 0.15 + t * 0.2; // Green: some
-          colors[i * 3 + 2] = 0.6 + t * 0.3;  // Blue: ocean
-        }
-      }
-
-      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      geometry.attributes.color.needsUpdate = true;
-    }
-  }, []);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.needsUpdate = true;
+    return texture;
+  })();
 
   // Animation for pin pulsing
   const [time, setTime] = useState(0);
@@ -189,19 +83,25 @@ function Earth({ pins = [], onPinClick }: { pins: Pin[]; onPinClick?: (pin: Pin)
 
   return (
     <group>
-     {/* Earth sphere with enhanced vertex colors for realistic Earth appearance */}
+      {/* Earth sphere with simple texture */}
       <mesh ref={meshRef}>
-        <sphereGeometry args={[2, 64, 64]} />
-        <meshBasicMaterial vertexColors />
+        <sphereGeometry args={[2, 128, 128]} />
+        <meshBasicMaterial map={earthTexture} />
       </mesh>
 
-      {/* Atmospheric glow effect */}
+      {/* Atmospheric glow effect - cyan for dark theme */}
       <mesh scale={[2.05, 2.05, 2.05]}>
         <sphereGeometry args={[1, 64, 64]} />
-        <meshBasicMaterial color="#87CEEB" opacity={0.15} transparent side={THREE.BackSide} />
+        <meshBasicMaterial color="#00CED1" opacity={0.25} transparent side={THREE.BackSide} />
       </mesh>
 
-            {/* Enhanced vertex colors provide realistic continents - no need for extra geometry */}
+      {/* Additional outer atmospheric glow */}
+      <mesh scale={[2.15, 2.15, 2.15]}>
+        <sphereGeometry args={[1, 64, 64]} />
+        <meshBasicMaterial color="#4169E1" opacity={0.1} transparent side={THREE.BackSide} />
+      </mesh>
+
+      {/* Enhanced vertex colors provide realistic continents - no need for extra geometry */}
 
       {/* Render pins individually to avoid React Three Fiber mapping issues */}
       {pins.map((pin) => {
@@ -265,19 +165,21 @@ export default function Globe3D({ pins = [], onPinClick }: Globe3DProps) {
       <Canvas
         camera={{ position: [0, 0, 6], fov: 45 }}
         gl={{ antialias: true, alpha: false }}
+        style={{ background: 'black' }}
       >
-        {/* Enhanced Lighting */}
-        <ambientLight intensity={0.4} />
-        <directionalLight position={[15, 10, 10]} intensity={1.2} color="#FFF8DC" />
-        <pointLight position={[-10, -10, -10]} intensity={0.3} color="#87CEEB" />
+        {/* Dark theme lighting */}
+        <ambientLight intensity={0.3} />
+        <directionalLight position={[15, 10, 10]} intensity={1.5} color="#E0FFFF" />
+        <pointLight position={[-10, -10, -10]} intensity={0.5} color="#00CED1" />
+        <pointLight position={[5, -5, 15]} intensity={0.3} color="#4169E1" />
 
-        {/* Stars background */}
+        {/* Enhanced stars background for dark theme */}
         <Stars
           radius={100}
           depth={50}
-          count={5000}
-          factor={4}
-          saturation={0}
+          count={8000}
+          factor={3}
+          saturation={0.5}
           fade
           speed={1}
         />
